@@ -3,17 +3,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Depends, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.core.config import CORS_ORIGINS, LLM_PROVIDER, MAX_UPLOAD_SIZE_MB
+from app.api.routes import export, generation
+from app.api.routes.upload import router as upload_router
 from app.core.auth import is_auth_required, verify_api_key
+from app.core.config import CORS_ORIGINS, LLM_PROVIDER, MAX_UPLOAD_SIZE_MB
 from app.core.middleware import RequestIDMiddleware
 from app.core.models import HealthResponse
-from app.api.routes import generation, export
-from app.api.routes.upload import router as upload_router
 from app.services.llm.errors import LLMError
 from app.services.pipeline import proposal_pipeline
 from app.services.pipeline.proposal_pipeline import NoProposalsError

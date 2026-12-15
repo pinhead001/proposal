@@ -1,6 +1,8 @@
 import json
 from unittest.mock import patch
+
 from fastapi.testclient import TestClient
+
 from app.main import app
 from app.services.pipeline.proposal_pipeline import NoProposalsError
 

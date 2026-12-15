@@ -1,0 +1,21 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+# Pinned so a ruff upgrade does not change what CI enforces.
+select = [
+    "E4", "E7", "E9",  # pycodestyle errors
+    "F",               # pyflakes
+    "B",               # bugbear
+    "I",               # import order
+    "UP",              # pyupgrade
+    "PIE",
+    "ANN001", "ANN201", "ANN202",  # type hints on signatures (CLAUDE.md)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN001", "ANN201", "ANN202"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

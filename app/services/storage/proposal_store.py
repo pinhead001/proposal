@@ -1,7 +1,7 @@
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +55,7 @@ def _write_json(path: Path, data: Any) -> None:
 
 def _quarantine(path: Path) -> None:
     """Move a corrupt file aside so it is kept for recovery instead of overwritten."""
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     backup = path.with_name(f"{path.name}.corrupt-{stamp}")
     try:
         path.replace(backup)
@@ -150,7 +150,7 @@ def save_to_history(rfp_text: str, sections: list[dict]) -> int:
             logger.error("%s; starting a new history", e)
             _quarantine(path)
             history = []
-        timestamp = datetime.now(timezone.utc).isoformat()
+        timestamp = datetime.now(UTC).isoformat()
         history, entry_id = append_history_entry(history, rfp_text, sections, timestamp)
         _write_json(path, history)
     return entry_id

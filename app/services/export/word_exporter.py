@@ -1,6 +1,6 @@
 from docx import Document
-from docx.shared import Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Pt, RGBColor
 from docx.text.run import Run
 
 BRAND_COLOR = (0x1A, 0x3C, 0x6E)
@@ -96,7 +96,7 @@ def _build_sections(doc: Document, sections: list) -> None:
                 doc.add_heading(para_text[2:], level=2)
             elif para_text.startswith("## "):
                 doc.add_heading(para_text[3:], level=3)
-            elif para_text.startswith("- ") or para_text.startswith("* "):
+            elif para_text.startswith(("- ", "* ")):
                 for line in para_text.split("\n"):
                     line = line.lstrip("- *").strip()
                     if line:
