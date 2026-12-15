@@ -74,9 +74,14 @@ to SQLite or given file locking.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Anthropic API key | Required |
 | `LLM_PROVIDER` | `claude` or `azure` | `claude` |
-| `LLM_MAX_TOKENS` | Max tokens per LLM call | `2048` |
-| `LLM_TEMPERATURE` | Generation temperature | `0.3` |
-| `PROPOSAL_API_KEY` | Optional API key to protect endpoints | None (no auth) |
+| `LLM_MODEL` | Claude model ID | `claude-opus-5-5` |
+| `LLM_EFFORT` | Claude reasoning depth: `low` `medium` `high` `xhigh` `max` | `medium` |
+| `LLM_REFUSAL_FALLBACK` | Retry refused requests on Anthropic's recommended fallback model | `true` |
+| `LLM_MAX_TOKENS` | Max output tokens per call (includes Claude's thinking) | `16000` |
+| `LLM_TIMEOUT_SECONDS` | Per-request timeout | `300` |
+| `LLM_MAX_RETRIES` | SDK retries for connection errors, rate limits, 5xx | `3` |
+| `LLM_TEMPERATURE` | Sampling temperature (Azure only; Claude rejects it) | `0.3` |
+| `PROPOSAL_API_KEY` | Optional API key to protect endpoints; blank means no auth | None (no auth) |
 | `CORS_ORIGINS` | Comma-separated allowed origins | `*` |
 | `MAX_UPLOAD_SIZE_MB` | Max upload file size in MB | `10` |
 | `MAX_RFP_LENGTH` | Max RFP text length in characters | `100000` |
@@ -154,8 +159,9 @@ proposal/
 │   ├── services/
 │   │   ├── llm/
 │   │   │   ├── client.py                    # Provider factory (Claude/Azure)
-│   │   │   ├── claude_client.py             # Claude with retry + lazy init
-│   │   │   ├── azure_client.py              # Azure OpenAI with retry
+│   │   │   ├── claude_client.py             # Claude: lazy client, response checks
+│   │   │   ├── azure_client.py              # Azure OpenAI: lazy client, response checks
+│   │   │   ├── errors.py                    # User-safe LLM error types
 │   │   │   └── prompts/                     # Prompt templates
 │   │   ├── pipeline/
 │   │   │   └── proposal_pipeline.py         # Sync, streaming, regenerate modes
