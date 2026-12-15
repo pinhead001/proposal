@@ -68,6 +68,11 @@ workers will interleave writes and corrupt `history.json`. The image's default
 command pins `--workers 1`; keep it that way unless the storage layer is moved
 to SQLite or given file locking.
 
+**One workspace per deployment.** Storage is global, not per user: everyone who
+can reach the app shares the same uploaded proposals, style analysis, and
+history, and `PROPOSAL_API_KEY` is a single shared key, not a user account.
+Run one deployment per team or client whose documents must stay separate.
+
 ## Environment Variables
 
 | Variable | Description | Default |
@@ -104,7 +109,8 @@ to SQLite or given file locking.
 | `GET` | `/api/health` | Health check with provider info |
 | `POST` | `/run-pipeline` | Generate proposal (sync) |
 | `POST` | `/stream-pipeline` | Generate proposal (SSE streaming) |
-| `POST` | `/upload-proposals` | Upload PDF/DOCX past proposals |
+| `POST` | `/upload-proposals` | Upload PDF/DOCX past proposals (replaces the stored set) |
+| `DELETE` | `/proposals` | Remove all stored past proposals |
 | `POST` | `/export` | Export sections to Word .docx |
 | `POST` | `/regenerate-section` | Regenerate a single section with instructions |
 | `POST` | `/save-proposal` | Save proposal to history |
@@ -170,9 +176,10 @@ proposal/
 │   │   ├── extraction/
 │   │   │   └── text_extractor.py            # PDF + DOCX text extraction
 │   │   └── export/
+│   │       ├── markdown_blocks.py           # Markdown parser for the exporter
 │   │       └── word_exporter.py             # Professional Word doc builder
 │   └── static/                              # Frontend (HTML/CSS/JS)
-├── tests/                                   # 51 tests
+├── tests/                                   # pytest suite (mocked LLM)
 ├── Dockerfile                               # Multi-stage, non-root
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -181,8 +188,11 @@ proposal/
 
 ## Deployment
 
-1. Push to `main` branch
-2. GitHub Actions runs tests, then builds and pushes the Docker image
-3. Pull the latest image on your server
+1. Every push to `main` and pull request into `main` runs lint (`ruff`), the tests, a Docker build and
+   a container smoke test against `/api/health`.
+2. Pushes to `main` also push the image, tagged with the commit SHA and `latest`.
+3. Pull the image on your server and run it with a data volume (see Docker above).
 
-Requires `DOCKER_USERNAME` and `DOCKER_PASSWORD` secrets in your GitHub repo settings.
+Pushing needs `DOCKER_USERNAME` and `DOCKER_PASSWORD` secrets in the GitHub repo
+settings. Without them the workflow still builds and tests, and skips the push
+with a notice.
