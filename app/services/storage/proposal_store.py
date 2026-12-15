@@ -88,6 +88,15 @@ def load_proposals() -> list[str]:
         return _read_or_default(_path(PROPOSALS_FILENAME), [])
 
 
+def clear_proposals() -> None:
+    with _lock:
+        try:
+            _path(PROPOSALS_FILENAME).unlink(missing_ok=True)
+        except OSError as e:
+            logger.error("Failed to clear proposals: %s", e)
+            raise
+
+
 # --- Style analysis cache, keyed to the proposal texts it was built from ---
 
 def save_analysis(analysis: str, source_fingerprint: str) -> None:

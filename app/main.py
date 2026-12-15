@@ -3,10 +3,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.core.config import CORS_ORIGINS, LLM_PROVIDER
 from app.core.auth import is_auth_required, verify_api_key
@@ -14,9 +14,13 @@ from app.core.middleware import RequestIDMiddleware
 from app.core.models import HealthResponse
 from app.api.routes import generation, export
 from app.api.routes.upload import router as upload_router
+from app.services.llm.errors import LLMError
 from app.services.pipeline import proposal_pipeline
+from app.services.pipeline.proposal_pipeline import NoProposalsError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
+logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -45,6 +49,19 @@ app.include_router(export.router, dependencies=auth_dep)
 app.include_router(upload_router, dependencies=auth_dep)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+# Only exceptions whose messages are written for users are returned verbatim.
+# Anything else becomes a bare 500, so internal details never reach the client.
+@app.exception_handler(NoProposalsError)
+async def no_proposals_handler(request: Request, exc: NoProposalsError) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(LLMError)
+async def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
+    logger.warning("LLM call failed on %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.get("/api/health", response_model=HealthResponse)

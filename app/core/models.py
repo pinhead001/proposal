@@ -1,27 +1,47 @@
-from pydantic import BaseModel, Field, field_validator
-from app.core.config import MAX_RFP_LENGTH
+from typing import Annotated
 
+from pydantic import BaseModel, Field, model_validator
 
-class PipelineRequest(BaseModel):
-    rfp_text: str = Field(..., min_length=1, description="The RFP text to respond to")
-    proposal_texts: list[str] | None = Field(
-        None, description="Past proposal texts for style analysis (optional if proposals were uploaded)"
-    )
-    sections: list[str] | None = Field(
-        None, description="Custom list of section titles to generate (uses defaults if omitted)"
-    )
+from app.core.config import MAX_PROPOSAL_TEXT_CHARS, MAX_RFP_LENGTH
 
-    @field_validator("rfp_text")
-    @classmethod
-    def validate_rfp_length(cls, v):
-        if len(v) > MAX_RFP_LENGTH:
-            raise ValueError(f"RFP text exceeds maximum length of {MAX_RFP_LENGTH:,} characters")
-        return v
+MAX_SECTIONS = 25
+MAX_SECTION_TITLE_CHARS = 200
+MAX_SECTION_CONTENT_CHARS = 100_000
+MAX_INSTRUCTION_CHARS = 5_000
+MAX_PROPOSAL_TEXTS = 20
+
+RfpText = Annotated[str, Field(min_length=1, max_length=MAX_RFP_LENGTH)]
+SectionTitle = Annotated[str, Field(min_length=1, max_length=MAX_SECTION_TITLE_CHARS)]
+SectionContent = Annotated[str, Field(max_length=MAX_SECTION_CONTENT_CHARS)]
 
 
 class SectionResponse(BaseModel):
-    title: str
-    content: str
+    title: SectionTitle
+    content: SectionContent
+
+
+class PipelineRequest(BaseModel):
+    rfp_text: RfpText = Field(..., description="The RFP text to respond to")
+    proposal_texts: list[str] | None = Field(
+        None,
+        max_length=MAX_PROPOSAL_TEXTS,
+        description="Past proposal texts for style analysis (optional if proposals were uploaded)",
+    )
+    sections: list[SectionTitle] | None = Field(
+        None,
+        min_length=1,
+        max_length=MAX_SECTIONS,
+        description="Custom list of section titles to generate (uses defaults if omitted)",
+    )
+
+    @model_validator(mode="after")
+    def check_proposal_size(self) -> "PipelineRequest":
+        total = sum(len(text) for text in self.proposal_texts or [])
+        if total > MAX_PROPOSAL_TEXT_CHARS:
+            raise ValueError(
+                f"proposal_texts total {total:,} characters; the limit is {MAX_PROPOSAL_TEXT_CHARS:,}"
+            )
+        return self
 
 
 class PipelineResponse(BaseModel):
@@ -30,8 +50,34 @@ class PipelineResponse(BaseModel):
 
 class ExportRequest(BaseModel):
     sections: list[SectionResponse] = Field(
-        ..., min_length=1, description="Proposal sections to export"
+        ..., min_length=1, max_length=MAX_SECTIONS, description="Proposal sections to export"
     )
+
+
+class SaveProposalRequest(BaseModel):
+    rfp_text: RfpText
+    sections: list[SectionResponse] = Field(..., max_length=MAX_SECTIONS)
+
+
+class SaveProposalResponse(BaseModel):
+    id: int
+    message: str
+
+
+class RegenerateRequest(BaseModel):
+    section_title: SectionTitle
+    rfp_text: RfpText
+    instructions: str = Field("", max_length=MAX_INSTRUCTION_CHARS)
+    current_content: SectionContent = ""
+    other_sections: list[SectionResponse] = Field(
+        default_factory=list,
+        max_length=MAX_SECTIONS,
+        description="The proposal's other sections, so the rewrite stays consistent with them",
+    )
+
+
+class AvailableSectionsResponse(BaseModel):
+    sections: list[str]
 
 
 class UploadResponse(BaseModel):

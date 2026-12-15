@@ -138,3 +138,76 @@ def test_available_sections():
     data = response.json()
     assert "sections" in data
     assert len(data["sections"]) > 0
+
+
+# --- Error handling ---
+
+def test_run_pipeline_without_any_proposals_returns_400():
+    response = client.post("/run-pipeline", json={"rfp_text": "Sample RFP text for testing"})
+    assert response.status_code == 400
+    assert "No proposal texts" in response.json()["detail"]
+
+
+def test_internal_error_text_is_not_returned():
+    leaky = RuntimeError("internal: key sk-ant-xxx rejected at 10.0.0.5")
+    safe_client = TestClient(app, raise_server_exceptions=False)
+    with patch("app.api.routes.generation.regenerate_section", side_effect=leaky):
+        response = safe_client.post("/regenerate-section", json={"section_title": "a", "rfp_text": "b"})
+    assert response.status_code == 500
+    assert "sk-ant" not in response.text
+    assert "10.0.0.5" not in response.text
+
+
+def test_llm_error_is_returned_as_502_with_its_message():
+    from app.services.llm.errors import LLMTruncatedError
+    err = LLMTruncatedError("The response was cut off.")
+    with patch("app.api.routes.generation.regenerate_section", side_effect=err):
+        response = client.post("/regenerate-section", json={"section_title": "a", "rfp_text": "b"})
+    assert response.status_code == 502
+    assert response.json()["detail"] == "The response was cut off."
+
+
+@patch("app.api.routes.generation.regenerate_section")
+def test_regenerate_passes_other_sections(mock_regen):
+    mock_regen.return_value = {"title": "A", "content": "new"}
+    client.post("/regenerate-section", json={
+        "section_title": "A", "rfp_text": "rfp",
+        "other_sections": [{"title": "B", "content": "body B"}],
+    })
+    assert mock_regen.call_args.kwargs["other_sections"] == [{"title": "B", "content": "body B"}]
+
+
+# --- Input limits ---
+
+def test_too_many_sections_rejected():
+    response = client.post("/run-pipeline", json={"rfp_text": "rfp", "sections": ["s"] * 26})
+    assert response.status_code == 422
+
+
+def test_overlong_section_title_rejected():
+    response = client.post("/run-pipeline", json={"rfp_text": "rfp", "sections": ["s" * 201]})
+    assert response.status_code == 422
+
+
+def test_empty_sections_list_rejected():
+    response = client.post("/run-pipeline", json={"rfp_text": "rfp", "sections": []})
+    assert response.status_code == 422
+
+
+def test_oversized_rfp_rejected_on_every_route():
+    huge = "x" * 100_001
+    section = {"title": "t", "content": "c"}
+    assert client.post("/run-pipeline", json={"rfp_text": huge}).status_code == 422
+    assert client.post("/save-proposal", json={"rfp_text": huge, "sections": [section]}).status_code == 422
+    assert client.post("/regenerate-section", json={"section_title": "t", "rfp_text": huge}).status_code == 422
+
+
+def test_oversized_section_content_rejected():
+    response = client.post("/export", json={"sections": [{"title": "t", "content": "x" * 100_001}]})
+    assert response.status_code == 422
+
+
+@patch("app.core.models.MAX_PROPOSAL_TEXT_CHARS", 10)
+def test_oversized_proposal_texts_rejected():
+    response = client.post("/run-pipeline", json={"rfp_text": "rfp", "proposal_texts": ["x" * 11]})
+    assert response.status_code == 422

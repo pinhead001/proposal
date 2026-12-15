@@ -1,43 +1,64 @@
 import json
 import logging
-from fastapi import APIRouter, HTTPException
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
-from app.core.models import PipelineRequest, PipelineResponse, SectionResponse
+
+from app.core.models import (
+    AvailableSectionsResponse,
+    PipelineRequest,
+    PipelineResponse,
+    RegenerateRequest,
+    SaveProposalRequest,
+    SaveProposalResponse,
+    SectionResponse,
+)
+from app.services.llm.errors import LLMError
 from app.services.pipeline.proposal_pipeline import (
+    DEFAULT_SECTIONS,
+    NoProposalsError,
+    regenerate_section,
     run_pipeline,
     stream_pipeline,
-    regenerate_section,
 )
-from app.services.storage.proposal_store import save_to_history, load_history
+from app.services.storage.proposal_store import load_history, save_to_history
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred. Check the server logs."
+
+
+def _sse(event: dict[str, Any] | str) -> str:
+    payload = event if isinstance(event, str) else json.dumps(event)
+    return f"data: {payload}\n\n"
+
 
 @router.post("/run-pipeline", response_model=PipelineResponse)
-def run(payload: PipelineRequest):
+def run(payload: PipelineRequest) -> dict[str, Any]:
     return run_pipeline(payload.rfp_text, payload.proposal_texts, payload.sections)
 
 
-@router.get("/available-sections")
-def available_sections():
-    from app.services.pipeline.proposal_pipeline import DEFAULT_SECTIONS
-    return {"sections": DEFAULT_SECTIONS}
+@router.get("/available-sections", response_model=AvailableSectionsResponse)
+def available_sections() -> AvailableSectionsResponse:
+    return AvailableSectionsResponse(sections=DEFAULT_SECTIONS)
 
 
 @router.post("/stream-pipeline")
-async def stream(payload: PipelineRequest):
-    async def event_generator():
+async def stream(payload: PipelineRequest) -> StreamingResponse:
+    async def event_generator() -> AsyncIterator[str]:
         try:
             async for event in stream_pipeline(payload.rfp_text, payload.proposal_texts, payload.sections):
-                yield f"data: {json.dumps(event)}\n\n"
-            yield "data: [DONE]\n\n"
-        except ValueError as e:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
-        except Exception as e:
+                yield _sse(event)
+            yield _sse("[DONE]")
+        except (NoProposalsError, LLMError) as e:
+            # These carry messages written for users.
+            yield _sse({"type": "error", "message": str(e)})
+        except Exception:
             logger.exception("Stream pipeline error")
-            yield f"data: {json.dumps({'type': 'error', 'message': 'An unexpected error occurred'})}\n\n"
+            yield _sse({"type": "error", "message": UNEXPECTED_ERROR_MESSAGE})
 
     return StreamingResponse(
         event_generator(),
@@ -51,37 +72,22 @@ async def stream(payload: PipelineRequest):
 
 
 @router.get("/history")
-def get_history():
+def get_history() -> list[dict[str, Any]]:
     return load_history()
 
 
-class SaveProposalRequest(BaseModel):
-    rfp_text: str = Field(..., min_length=1)
-    sections: list[SectionResponse]
-
-
-@router.post("/save-proposal")
-def save_proposal(payload: SaveProposalRequest):
+@router.post("/save-proposal", response_model=SaveProposalResponse)
+def save_proposal(payload: SaveProposalRequest) -> SaveProposalResponse:
     entry_id = save_to_history(payload.rfp_text, [s.model_dump() for s in payload.sections])
-    return {"id": entry_id, "message": "Proposal saved to history"}
+    return SaveProposalResponse(id=entry_id, message="Proposal saved to history")
 
 
-class RegenerateRequest(BaseModel):
-    section_title: str = Field(..., min_length=1, max_length=200)
-    rfp_text: str = Field(..., min_length=1)
-    instructions: str = Field("", max_length=5000)
-    current_content: str = Field("", max_length=100000)
-
-
-@router.post("/regenerate-section")
-def regenerate(payload: RegenerateRequest):
-    try:
-        return regenerate_section(
-            section_title=payload.section_title,
-            rfp_text=payload.rfp_text,
-            instructions=payload.instructions,
-            current_content=payload.current_content,
-        )
-    except Exception as e:
-        logger.exception("Regenerate section error")
-        raise HTTPException(status_code=500, detail=str(e))
+@router.post("/regenerate-section", response_model=SectionResponse)
+def regenerate(payload: RegenerateRequest) -> dict[str, str]:
+    return regenerate_section(
+        section_title=payload.section_title,
+        rfp_text=payload.rfp_text,
+        instructions=payload.instructions,
+        current_content=payload.current_content,
+        other_sections=[s.model_dump() for s in payload.other_sections],
+    )

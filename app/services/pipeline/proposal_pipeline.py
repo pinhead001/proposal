@@ -22,10 +22,16 @@ DEFAULT_SECTIONS = [
     "Cost Narrative",
 ]
 
-NO_PROPOSALS_MESSAGE = (
-    "No proposal texts provided and none stored. "
-    "Upload past proposals via /upload-proposals first."
-)
+
+class NoProposalsError(ValueError):
+    """No past proposals were supplied or stored. The message is safe to show to users."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "No proposal texts provided and none stored. "
+            "Upload past proposals via /upload-proposals first."
+        )
+
 
 # Progress milestones reported by stream_pipeline, as percentages.
 PROGRESS_START = 5
@@ -62,7 +68,7 @@ def fingerprint_texts(texts: list[str]) -> str:
 def _resolve_proposal_texts(proposal_texts: list[str] | None) -> list[str]:
     texts = proposal_texts or load_proposals()
     if not texts:
-        raise ValueError(NO_PROPOSALS_MESSAGE)
+        raise NoProposalsError()
     return texts
 
 
