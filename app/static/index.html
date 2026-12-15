@@ -15,6 +15,7 @@
             <h1 class="logo">Proposal<span class="logo-accent">AI</span></h1>
         </div>
         <div class="header-right">
+            <button id="btn-api-key" class="btn btn-outline btn-sm hidden">API Key</button>
             <button id="btn-history" class="btn btn-outline btn-sm">History</button>
         </div>
     </header>
@@ -30,7 +31,7 @@
             <div id="upload-zone" class="upload-zone">
                 <div class="upload-icon">&#128196;</div>
                 <p>Drag & drop files here or <a id="browse-link" href="#">browse</a></p>
-                <p class="upload-hint">PDF, DOCX &mdash; max 10MB each</p>
+                <p id="upload-hint" class="upload-hint">PDF, DOCX &mdash; max 10MB each</p>
             </div>
             <input type="file" id="file-input" multiple accept=".pdf,.docx" hidden>
             <div id="file-list" class="file-list"></div>
@@ -67,6 +68,7 @@
         <!-- Generate -->
         <div class="generate-bar">
             <button id="btn-generate" class="btn btn-primary btn-lg" disabled>Generate Proposal</button>
+            <button id="btn-cancel" class="btn btn-outline btn-lg hidden">Cancel</button>
         </div>
 
         <!-- Step 3: Results -->
@@ -97,12 +99,29 @@
     <!-- Regenerate modal -->
     <div id="regen-modal" class="modal hidden">
         <div class="modal-backdrop"></div>
-        <div class="modal-content">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="regen-section-name">
             <h3 id="regen-section-name">Refine Section</h3>
+            <label for="regen-instructions" class="visually-hidden">Refinement instructions</label>
             <textarea id="regen-instructions" class="regen-textarea" placeholder="Describe how to improve this section... (e.g., 'Make it more concise', 'Add more technical detail')" rows="4"></textarea>
             <div class="modal-actions">
                 <button id="regen-cancel" class="btn btn-outline">Cancel</button>
                 <button id="regen-submit" class="btn btn-primary">Regenerate</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- API key modal -->
+    <div id="api-key-modal" class="modal hidden">
+        <div class="modal-backdrop"></div>
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="api-key-title">
+            <h3 id="api-key-title">API Key Required</h3>
+            <p id="api-key-message" class="step-desc">This server requires an API key. Ask the person who runs it.</p>
+            <label for="api-key-input" class="visually-hidden">API key</label>
+            <input id="api-key-input" type="password" class="api-key-input" autocomplete="off" placeholder="Enter API key">
+            <p class="upload-hint">Kept only in this browser tab, and cleared when the tab closes.</p>
+            <div class="modal-actions">
+                <button id="api-key-cancel" class="btn btn-outline">Cancel</button>
+                <button id="api-key-save" class="btn btn-primary">Save</button>
             </div>
         </div>
     </div>
@@ -113,7 +132,7 @@
         <div class="side-panel-content">
             <div class="side-panel-header">
                 <h3>Proposal History</h3>
-                <button id="history-close" class="btn-icon">&times;</button>
+                <button id="history-close" class="btn-icon" aria-label="Close history">&times;</button>
             </div>
             <div id="history-list" class="history-list"></div>
         </div>

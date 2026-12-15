@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.core.config import CORS_ORIGINS, LLM_PROVIDER
+from app.core.config import CORS_ORIGINS, LLM_PROVIDER, MAX_UPLOAD_SIZE_MB
 from app.core.auth import is_auth_required, verify_api_key
 from app.core.middleware import RequestIDMiddleware
 from app.core.models import HealthResponse
@@ -68,7 +68,10 @@ async def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
 def health() -> HealthResponse:
     # auth_required lets the web UI know to ask for a key; it reveals nothing about the key.
     return HealthResponse(
-        status="ok", llm_provider=LLM_PROVIDER, auth_required=is_auth_required(),
+        status="ok",
+        llm_provider=LLM_PROVIDER,
+        auth_required=is_auth_required(),
+        max_upload_size_mb=MAX_UPLOAD_SIZE_MB,
     )
 
 

@@ -89,3 +89,4 @@ class HealthResponse(BaseModel):
     status: str
     llm_provider: str
     auth_required: bool
+    max_upload_size_mb: int
