@@ -3,7 +3,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from app.core.models import (
@@ -15,6 +15,7 @@ from app.core.models import (
     SaveProposalResponse,
     SectionResponse,
 )
+from app.core.rate_limit import enforce_generation_rate_limit
 from app.services.llm.errors import LLMError
 from app.services.pipeline.proposal_pipeline import (
     DEFAULT_SECTIONS,
@@ -28,6 +29,8 @@ from app.services.storage.proposal_store import load_history, save_to_history
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+RATE_LIMITED = [Depends(enforce_generation_rate_limit)]
+
 UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred. Check the server logs."
 
 
@@ -36,7 +39,7 @@ def _sse(event: dict[str, Any] | str) -> str:
     return f"data: {payload}\n\n"
 
 
-@router.post("/run-pipeline", response_model=PipelineResponse)
+@router.post("/run-pipeline", response_model=PipelineResponse, dependencies=RATE_LIMITED)
 def run(payload: PipelineRequest) -> dict[str, Any]:
     return run_pipeline(payload.rfp_text, payload.proposal_texts, payload.sections)
 
@@ -46,7 +49,7 @@ def available_sections() -> AvailableSectionsResponse:
     return AvailableSectionsResponse(sections=DEFAULT_SECTIONS)
 
 
-@router.post("/stream-pipeline")
+@router.post("/stream-pipeline", dependencies=RATE_LIMITED)
 async def stream(payload: PipelineRequest) -> StreamingResponse:
     async def event_generator() -> AsyncIterator[str]:
         try:
@@ -82,7 +85,7 @@ def save_proposal(payload: SaveProposalRequest) -> SaveProposalResponse:
     return SaveProposalResponse(id=entry_id, message="Proposal saved to history")
 
 
-@router.post("/regenerate-section", response_model=SectionResponse)
+@router.post("/regenerate-section", response_model=SectionResponse, dependencies=RATE_LIMITED)
 def regenerate(payload: RegenerateRequest) -> dict[str, str]:
     return regenerate_section(
         section_title=payload.section_title,

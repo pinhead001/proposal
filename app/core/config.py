@@ -74,6 +74,8 @@ LLM_TEMPERATURE: float = _safe_float("LLM_TEMPERATURE", 0.3)
 
 MAX_UPLOAD_SIZE_MB: int = _safe_int("MAX_UPLOAD_SIZE_MB", 10)
 MAX_RFP_LENGTH: int = _safe_int("MAX_RFP_LENGTH", 100000)
+# Generation and regenerate requests allowed per minute across the deployment; 0 disables the cap.
+GENERATION_RATE_LIMIT_PER_MINUTE: int = _safe_int("GENERATION_RATE_LIMIT_PER_MINUTE", 10)
 # Combined size of all past proposals. They are sent to the model in one prompt,
 # so this has to fit in its context window (roughly 4 characters per token).
 MAX_PROPOSAL_TEXT_CHARS: int = _safe_int("MAX_PROPOSAL_TEXT_CHARS", 2_000_000)

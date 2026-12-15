@@ -90,6 +90,7 @@ Run one deployment per team or client whose documents must stay separate.
 | `CORS_ORIGINS` | Comma-separated allowed origins | `*` |
 | `MAX_UPLOAD_SIZE_MB` | Max upload file size in MB | `10` |
 | `MAX_RFP_LENGTH` | Max RFP text length in characters | `100000` |
+| `GENERATION_RATE_LIMIT_PER_MINUTE` | Generate/regenerate requests per minute, all users combined; `0` disables | `10` |
 | `PROPOSAL_DATA_DIR` | Directory for stored data | `data` |
 
 ### Azure OpenAI (optional)
