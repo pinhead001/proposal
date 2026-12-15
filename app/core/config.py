@@ -1,5 +1,6 @@
 import os
 import logging
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -73,3 +74,5 @@ LLM_TEMPERATURE: float = _safe_float("LLM_TEMPERATURE", 0.3)
 
 MAX_UPLOAD_SIZE_MB: int = _safe_int("MAX_UPLOAD_SIZE_MB", 10)
 MAX_RFP_LENGTH: int = _safe_int("MAX_RFP_LENGTH", 100000)
+
+DATA_DIR: Path = Path(os.environ.get("PROPOSAL_DATA_DIR", "data"))

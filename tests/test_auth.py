@@ -16,6 +16,13 @@ def test_health_is_public_even_with_auth():
     with patch("app.core.auth.API_KEY", "test-secret-key"):
         response = client.get("/api/health")
         assert response.status_code == 200
+        assert response.json()["auth_required"] is True
+
+
+def test_health_reports_auth_not_required_by_default():
+    from app.main import app
+    client = TestClient(app)
+    assert client.get("/api/health").json()["auth_required"] is False
 
 
 @patch("app.core.auth.API_KEY", "test-secret-key")

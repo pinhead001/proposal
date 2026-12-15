@@ -1,109 +1,152 @@
 import json
 import logging
 import threading
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
-import os
+from app.core.config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-DATA_DIR = Path(os.environ.get("PROPOSAL_DATA_DIR", "data"))
-PROPOSALS_FILE = DATA_DIR / "proposals.json"
-ANALYSIS_FILE = DATA_DIR / "analysis.json"
-HISTORY_FILE = DATA_DIR / "history.json"
+PROPOSALS_FILENAME = "proposals.json"
+ANALYSIS_FILENAME = "analysis.json"
+HISTORY_FILENAME = "history.json"
 MAX_HISTORY = 20
+RFP_PREVIEW_CHARS = 200
 
+# Serializes access within one process. Not safe across worker processes; the
+# Dockerfile pins a single uvicorn worker for this reason.
 _lock = threading.Lock()
 
 
-def _ensure_dir() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+class CorruptDataError(RuntimeError):
+    """A stored JSON file exists but cannot be parsed."""
 
+
+def _path(filename: str) -> Path:
+    # Resolved per call so tests (and a changed DATA_DIR) need patch only one name.
+    return DATA_DIR / filename
+
+
+# --- File primitives (call with _lock held) ---
+
+def _read_json(path: Path) -> Any | None:
+    """Return the parsed file, None if it does not exist, or raise CorruptDataError."""
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except json.JSONDecodeError as e:
+        raise CorruptDataError(f"{path.name} is corrupt: {e}") from e
+
+
+def _write_json(path: Path, data: Any) -> None:
+    """Write atomically: a crash mid-write leaves the previous file intact."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".tmp")
+    try:
+        tmp_path.write_text(json.dumps(data))
+        tmp_path.replace(path)
+    except OSError as e:
+        logger.error("Failed to write %s: %s", path, e)
+        raise
+
+
+def _quarantine(path: Path) -> None:
+    """Move a corrupt file aside so it is kept for recovery instead of overwritten."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    backup = path.with_name(f"{path.name}.corrupt-{stamp}")
+    try:
+        path.replace(backup)
+        logger.error("Moved corrupt %s to %s", path.name, backup.name)
+    except OSError as e:
+        logger.error("Could not move corrupt %s aside: %s", path, e)
+        raise
+
+
+def _read_or_default(path: Path, default: Any) -> Any:
+    """For read-only callers: log corruption and return the default, leaving the file alone."""
+    try:
+        data = _read_json(path)
+    except (CorruptDataError, OSError) as e:
+        logger.error("Failed to read %s: %s", path.name, e)
+        return default
+    return default if data is None else data
+
+
+# --- Uploaded proposal texts ---
 
 def save_proposals(texts: list[str]) -> None:
-    _ensure_dir()
     with _lock:
-        try:
-            PROPOSALS_FILE.write_text(json.dumps(texts))
-        except OSError as e:
-            logger.error("Failed to save proposals: %s", e)
-            raise
+        _write_json(_path(PROPOSALS_FILENAME), texts)
     logger.info("Saved %d proposal texts", len(texts))
 
 
 def load_proposals() -> list[str]:
-    if not PROPOSALS_FILE.exists():
-        return []
     with _lock:
-        try:
-            return json.loads(PROPOSALS_FILE.read_text())
-        except (json.JSONDecodeError, OSError) as e:
-            logger.error("Failed to load proposals: %s", e)
-            return []
+        return _read_or_default(_path(PROPOSALS_FILENAME), [])
 
 
-def save_analysis(analysis: str) -> None:
-    _ensure_dir()
+# --- Style analysis cache, keyed to the proposal texts it was built from ---
+
+def save_analysis(analysis: str, source_fingerprint: str) -> None:
     with _lock:
-        try:
-            ANALYSIS_FILE.write_text(json.dumps({"analysis": analysis}))
-        except OSError as e:
-            logger.error("Failed to save analysis: %s", e)
-            raise
+        _write_json(
+            _path(ANALYSIS_FILENAME),
+            {"analysis": analysis, "source_fingerprint": source_fingerprint},
+        )
 
 
-def load_analysis() -> str | None:
-    if not ANALYSIS_FILE.exists():
+def load_analysis(source_fingerprint: str) -> str | None:
+    """Return the cached analysis only if it was built from the same proposal texts."""
+    with _lock:
+        data = _read_or_default(_path(ANALYSIS_FILENAME), {})
+    if not isinstance(data, dict) or data.get("source_fingerprint") != source_fingerprint:
         return None
-    with _lock:
-        try:
-            data = json.loads(ANALYSIS_FILE.read_text())
-            return data.get("analysis")
-        except (json.JSONDecodeError, OSError) as e:
-            logger.error("Failed to load analysis: %s", e)
-            return None
+    return data.get("analysis")
 
 
 def clear_analysis() -> None:
-    try:
-        ANALYSIS_FILE.unlink(missing_ok=True)
-    except OSError as e:
-        logger.error("Failed to clear analysis cache: %s", e)
+    with _lock:
+        try:
+            _path(ANALYSIS_FILENAME).unlink(missing_ok=True)
+        except OSError as e:
+            logger.error("Failed to clear analysis cache: %s", e)
+
+
+# --- Saved proposal history ---
+
+def append_history_entry(
+    history: list[dict], rfp_text: str, sections: list[dict], timestamp: str,
+) -> tuple[list[dict], int]:
+    """Return the history with a new entry appended and capped, and the new entry's id."""
+    entry_id = max((entry.get("id", 0) for entry in history), default=0) + 1
+    entry = {
+        "id": entry_id,
+        "timestamp": timestamp,
+        "rfp_preview": rfp_text[:RFP_PREVIEW_CHARS],
+        "rfp_text": rfp_text,
+        "sections": sections,
+    }
+    return [*history, entry][-MAX_HISTORY:], entry_id
 
 
 def save_to_history(rfp_text: str, sections: list[dict]) -> int:
-    _ensure_dir()
+    path = _path(HISTORY_FILENAME)
     with _lock:
-        history = _load_history_unlocked()
-        entry_id = len(history) + 1
-        history.append({
-            "id": entry_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "rfp_preview": rfp_text[:200],
-            "rfp_text": rfp_text,
-            "sections": sections,
-        })
-        if len(history) > MAX_HISTORY:
-            history = history[-MAX_HISTORY:]
         try:
-            HISTORY_FILE.write_text(json.dumps(history))
-        except OSError as e:
-            logger.error("Failed to save history: %s", e)
-            raise
+            history = _read_json(path) or []
+        except CorruptDataError as e:
+            logger.error("%s; starting a new history", e)
+            _quarantine(path)
+            history = []
+        timestamp = datetime.now(timezone.utc).isoformat()
+        history, entry_id = append_history_entry(history, rfp_text, sections, timestamp)
+        _write_json(path, history)
     return entry_id
 
 
 def load_history() -> list[dict]:
     with _lock:
-        return _load_history_unlocked()
-
-
-def _load_history_unlocked() -> list[dict]:
-    if not HISTORY_FILE.exists():
-        return []
-    try:
-        return json.loads(HISTORY_FILE.read_text())
-    except (json.JSONDecodeError, OSError) as e:
-        logger.error("Failed to load history: %s", e)
-        return []
+        return _read_or_default(_path(HISTORY_FILENAME), [])

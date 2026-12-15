@@ -42,3 +42,4 @@ class UploadResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     llm_provider: str
+    auth_required: bool
