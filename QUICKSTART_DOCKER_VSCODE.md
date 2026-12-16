@@ -22,11 +22,14 @@ code proposal/
 
 ## 3. Create a `.env` File
 
-In the project root, create a `.env` file:
+In the project root, copy the template and fill in your key:
 
+```bash
+cp .env.example .env
 ```
-ANTHROPIC_API_KEY=your_actual_api_key_here
-```
+
+Set `ANTHROPIC_API_KEY`. To require a key for the app itself, also set
+`PROPOSAL_API_KEY`; leave it blank to run without app-level auth.
 
 > This file is already in `.dockerignore` and `.gitignore` so it won't be committed or included in the image.
 
@@ -45,37 +48,42 @@ Or right-click the `Dockerfile` in the Explorer sidebar and select **Build Image
 From the terminal:
 
 ```bash
-docker run -p 8000:10000 --env-file .env proposal-ai
+docker run -p 8000:10000 --env-file .env -v proposal-data:/app/data proposal-ai
 ```
+
+The `-v` volume keeps uploaded proposals and history when the container is
+replaced; without it they are lost.
 
 Or using the Docker extension sidebar:
 
 1. Click the **Docker** icon in the left Activity Bar
 2. Under **Images**, find `proposal-ai`
 3. Right-click → **Run**
-4. Configure port mapping `8000:10000` and environment variables when prompted
+4. Configure port mapping `8000:10000`, environment variables, and a volume for `/app/data` when prompted
 
 ## 6. Verify It's Running
 
 Open a browser or use the terminal:
 
 ```bash
-curl http://localhost:8000/
+curl http://localhost:8000/api/health
 ```
 
-Expected response:
+Expected response (values depend on your `.env`):
 
 ```json
-{"status": "running"}
+{"status": "ok", "llm_provider": "claude", "auth_required": false, "max_upload_size_mb": 10}
 ```
 
-Or open the Swagger UI directly:
+Open `http://localhost:8000/` for the web UI, or the Swagger UI directly:
 
 ```
 http://localhost:8000/docs
 ```
 
 ## 7. Test the API
+
+If you set `PROPOSAL_API_KEY`, add `-H "X-API-Key: <your key>"` to each request below.
 
 ### Generate a proposal
 
@@ -124,4 +132,5 @@ Or in the Docker extension sidebar, right-click the running container → **Stop
 | `docker: command not found` | Make sure Docker Desktop is installed and running |
 | Port 8000 already in use | Change to another port: `docker run -p 9000:10000 --env-file .env proposal-ai` |
 | `ANTHROPIC_API_KEY` errors | Verify your `.env` file exists and the key is valid |
+| `401` from the API | `PROPOSAL_API_KEY` is set: send it as the `X-API-Key` header, or enter it in the web UI |
 | Container exits immediately | Run `docker logs <container_id>` to check for errors |
