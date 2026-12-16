@@ -9,6 +9,14 @@ from docx.text.run import Run
 
 from app.core.models import SectionResponse
 from app.services.export.markdown_blocks import Block, parse_inline, parse_markdown
+from app.services.export.word_fields import (
+    PAGE_INSTRUCTION,
+    TOC_INSTRUCTION,
+    add_field,
+    begin_field,
+    end_field,
+    update_fields_on_open,
+)
 
 BRAND_COLOR = (0x1A, 0x3C, 0x6E)
 SUBTITLE_COLOR = (0x66, 0x66, 0x66)
@@ -19,6 +27,12 @@ TITLE_SIZE = 28
 SUBTITLE_SIZE = 14
 FOOTER_SIZE = 8
 TITLE_PAGE_SPACER_COUNT = 6
+CLIENT_NAME_SIZE = 18
+DOCUMENT_TITLE = "PROPOSAL"
+DOCUMENT_SUBTITLE = "Prepared in Response to RFP Requirements"
+FOOTER_TEXT = "CONFIDENTIAL"
+TOC_TITLE = "Table of Contents"
+TOC_EMPTY_PLACEHOLDER = "No sections"
 
 SECTION_HEADING_LEVEL = 1
 # Section titles use Heading 1, so markdown "#" maps to Heading 2 and deeper levels are capped here.
@@ -50,7 +64,8 @@ def _get_field(section: Section, field: str) -> str:
     return getattr(section, field)
 
 
-def build_word_document(sections: Sequence[Section]) -> DocumentType:
+def build_word_document(sections: Sequence[Section], client_name: str | None = None) -> DocumentType:
+    """Build the proposal. Page numbers in the TOC are filled in by Word when the file is opened."""
     doc = Document()
 
     style = doc.styles["Normal"]
@@ -62,37 +77,52 @@ def build_word_document(sections: Sequence[Section]) -> DocumentType:
         heading_style.font.name = BODY_FONT
         heading_style.font.color.rgb = RGBColor(*BRAND_COLOR)
 
-    _build_title_page(doc)
+    # Spelled out so readers that map "TOC Heading" to their own style still match Heading 1.
+    toc_heading_style = doc.styles["TOC Heading"]
+    toc_heading_style.font.name = BODY_FONT
+    toc_heading_style.font.size = doc.styles["Heading 1"].font.size
+    toc_heading_style.font.bold = True
+    toc_heading_style.font.color.rgb = RGBColor(*BRAND_COLOR)
+
+    _build_title_page(doc, client_name)
     _build_toc(doc, sections)
     _build_sections(doc, sections)
     _build_footer(doc)
+    update_fields_on_open(doc)
 
     return doc
 
 
-def _build_title_page(doc: DocumentType) -> None:
+def _add_centered_line(doc: DocumentType, text: str, size: int, color: tuple[int, int, int], bold: bool = False) -> None:
+    paragraph = doc.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    _set_font(paragraph.add_run(text), size=size, bold=bold, color=color)
+
+
+def _build_title_page(doc: DocumentType, client_name: str | None) -> None:
     for _ in range(TITLE_PAGE_SPACER_COUNT):
         doc.add_paragraph()
 
-    title = doc.add_paragraph()
-    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = title.add_run("PROPOSAL")
-    _set_font(run, size=TITLE_SIZE, bold=True, color=BRAND_COLOR)
-
-    subtitle = doc.add_paragraph()
-    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = subtitle.add_run("Prepared in Response to RFP Requirements")
-    _set_font(run, size=SUBTITLE_SIZE, color=SUBTITLE_COLOR)
+    _add_centered_line(doc, DOCUMENT_TITLE, TITLE_SIZE, BRAND_COLOR, bold=True)
+    if client_name:
+        _add_centered_line(doc, f"Prepared for {client_name}", CLIENT_NAME_SIZE, BRAND_COLOR)
+    _add_centered_line(doc, DOCUMENT_SUBTITLE, SUBTITLE_SIZE, SUBTITLE_COLOR)
 
     doc.add_page_break()
 
 
 def _build_toc(doc: DocumentType, sections: Sequence[Section]) -> None:
-    doc.add_heading("Table of Contents", level=SECTION_HEADING_LEVEL)
-    for section in sections:
-        toc_entry = doc.add_paragraph()
-        run = toc_entry.add_run(_get_field(section, "title"))
-        _set_font(run, size=BODY_SIZE, color=BRAND_COLOR)
+    # "TOC Heading" looks like Heading 1 but is not a heading level, so the TOC does not list itself.
+    doc.add_paragraph(TOC_TITLE, style="TOC Heading")
+
+    # The section titles are the field's cached result: readers that do not update
+    # fields still see the list, and Word replaces it with linked entries and page numbers.
+    titles = [_get_field(section, "title") for section in sections] or [TOC_EMPTY_PLACEHOLDER]
+    entries = [doc.add_paragraph() for _ in titles]
+    begin_field(entries[0], TOC_INSTRUCTION)
+    for entry, title in zip(entries, titles, strict=True):
+        _set_font(entry.add_run(title), size=BODY_SIZE, color=BRAND_COLOR)
+    end_field(entries[-1])
 
     doc.add_page_break()
 
@@ -147,9 +177,17 @@ def _render_table(doc: DocumentType, rows: list[list[str]]) -> None:
 
 def _build_footer(doc: DocumentType) -> None:
     section = doc.sections[-1]
-    footer = section.footer
-    footer.is_linked_to_previous = False
-    paragraph = footer.paragraphs[0]
+    # The title page gets the confidentiality notice without a page number.
+    section.different_first_page_header_footer = True
+
+    first_page = section.first_page_footer.paragraphs[0]
+    first_page.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    _set_font(first_page.add_run(FOOTER_TEXT), size=FOOTER_SIZE, color=FOOTER_COLOR)
+
+    paragraph = section.footer.paragraphs[0]
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = paragraph.add_run("CONFIDENTIAL")
-    _set_font(run, size=FOOTER_SIZE, color=FOOTER_COLOR)
+    _set_font(paragraph.add_run(f"{FOOTER_TEXT}  |  Page "), size=FOOTER_SIZE, color=FOOTER_COLOR)
+    add_field(paragraph, PAGE_INSTRUCTION, placeholder="1")
+    # Format the field's own runs too: Word and LibreOffice style the computed number from them.
+    for run in paragraph.runs:
+        _set_font(run, size=FOOTER_SIZE, color=FOOTER_COLOR)

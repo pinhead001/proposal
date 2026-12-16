@@ -213,3 +213,39 @@ def test_oversized_section_content_rejected():
 def test_oversized_proposal_texts_rejected():
     response = client.post("/run-pipeline", json={"rfp_text": "rfp", "proposal_texts": ["x" * 11]})
     assert response.status_code == 422
+
+
+def test_export_names_file_and_title_page_after_client():
+    from io import BytesIO
+
+    from docx import Document
+
+    payload = {"sections": [{"title": "Summary", "content": "Body"}], "client_name": "  Acme   Water, Inc. "}
+    response = client.post("/export", json=payload)
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="proposal-acme-water-inc.docx"'
+    texts = [p.text for p in Document(BytesIO(response.content)).paragraphs]
+    assert "Prepared for Acme Water, Inc." in texts
+
+
+def test_export_blank_client_name_uses_default_filename():
+    payload = {"sections": [{"title": "Summary", "content": "Body"}], "client_name": "   "}
+    response = client.post("/export", json=payload)
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="proposal.docx"'
+
+
+def test_export_rejects_overlong_client_name():
+    payload = {"sections": [{"title": "Summary", "content": "Body"}], "client_name": "x" * 201}
+    assert client.post("/export", json=payload).status_code == 422
+
+
+def test_export_filename_is_ascii_and_bounded():
+    from app.api.routes.export import export_filename
+
+    assert export_filename(None) == "proposal.docx"
+    assert export_filename("Ünïcode ☃ Café") == "proposal-unicode-cafe.docx"
+    assert export_filename("!!!") == "proposal.docx"
+    long_name = export_filename("a" * 59 + " b" * 10)
+    assert len(long_name) <= len("proposal-.docx") + 60
+    assert not long_name.removesuffix(".docx").endswith("-")

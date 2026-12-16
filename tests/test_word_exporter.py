@@ -1,5 +1,7 @@
 from io import BytesIO
 
+from docx.oxml.ns import qn
+
 from app.services.export.word_exporter import build_word_document
 
 
@@ -116,3 +118,52 @@ def test_accepts_section_response_models():
 
     doc = build_word_document([SectionResponse(title="S", content="Body")])
     assert [p.text for p in _body_paragraphs(doc)] == ["Body"]
+
+
+def test_title_page_names_the_client():
+    doc = build_word_document([{"title": "S", "content": "x"}], client_name="Acme Water District")
+    texts = [p.text for p in doc.paragraphs]
+    assert "Prepared for Acme Water District" in texts
+    assert texts.index("PROPOSAL") < texts.index("Prepared for Acme Water District")
+
+
+def test_title_page_without_client_has_no_prepared_for_line():
+    doc = build_word_document([{"title": "S", "content": "x"}])
+    assert not any(p.text.startswith("Prepared for") for p in doc.paragraphs)
+
+
+def _instructions(element):
+    return [t.text.strip() for t in element.iter() if t.tag.endswith("}instrText")]
+
+
+def test_toc_is_a_word_field_listing_section_titles():
+    doc = build_word_document([{"title": "Alpha", "content": "x"}, {"title": "Beta", "content": "y"}])
+    assert any(i.startswith("TOC ") for i in _instructions(doc.element.body))
+    paragraphs = doc.paragraphs
+    start = next(i for i, p in enumerate(paragraphs) if p.text == "Table of Contents")
+    assert paragraphs[start].style.name == "TOC Heading"
+    assert [p.text for p in paragraphs[start + 1 : start + 3]] == ["Alpha", "Beta"]
+
+
+def test_toc_field_is_balanced_with_no_sections():
+    doc = build_word_document([])
+    chars = [c.get(qn("w:fldCharType")) for c in doc.element.body.iter(qn("w:fldChar"))]
+    assert chars == ["begin", "separate", "end"]
+
+
+def test_word_is_asked_to_update_fields_on_open():
+    doc = build_word_document([{"title": "S", "content": "x"}])
+    update = doc.settings.element.find(qn("w:updateFields"))
+    assert update is not None and update.get(qn("w:val")) == "true"
+    # Schema order: updateFields must come before compat.
+    tags = [child.tag for child in doc.settings.element]
+    assert tags.index(qn("w:updateFields")) < tags.index(qn("w:compat"))
+
+
+def test_footer_has_page_number_except_on_title_page():
+    doc = build_word_document([{"title": "S", "content": "x"}])
+    section = doc.sections[0]
+    assert section.different_first_page_header_footer
+    assert _instructions(section.footer._element) == ["PAGE"]
+    assert _instructions(section.first_page_footer._element) == []
+    assert section.first_page_footer.paragraphs[0].text == "CONFIDENTIAL"

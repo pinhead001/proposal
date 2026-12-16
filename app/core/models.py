@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.config import MAX_PROPOSAL_TEXT_CHARS, MAX_RFP_LENGTH
 
@@ -9,6 +9,7 @@ MAX_SECTION_TITLE_CHARS = 200
 MAX_SECTION_CONTENT_CHARS = 100_000
 MAX_INSTRUCTION_CHARS = 5_000
 MAX_PROPOSAL_TEXTS = 20
+MAX_CLIENT_NAME_CHARS = 200
 
 RfpText = Annotated[str, Field(min_length=1, max_length=MAX_RFP_LENGTH)]
 SectionTitle = Annotated[str, Field(min_length=1, max_length=MAX_SECTION_TITLE_CHARS)]
@@ -52,6 +53,17 @@ class ExportRequest(BaseModel):
     sections: list[SectionResponse] = Field(
         ..., min_length=1, max_length=MAX_SECTIONS, description="Proposal sections to export"
     )
+    client_name: str | None = Field(
+        None, max_length=MAX_CLIENT_NAME_CHARS, description="Shown on the title page and in the file name"
+    )
+
+    @field_validator("client_name")
+    @classmethod
+    def blank_client_name_is_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = " ".join(value.split())
+        return stripped or None
 
 
 class SaveProposalRequest(BaseModel):

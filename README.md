@@ -12,7 +12,7 @@ AI-powered proposal generation using Claude. Upload past proposals to learn your
 - **Inline Editing** — edit generated content directly in the browser
 - **Copy to Clipboard** — one-click copy for any section
 - **Proposal History** — save and reload past proposals
-- **Word Export** — professional .docx with title page, TOC, styled headings, page breaks
+- **Word Export** — .docx with a title page naming the client, a table of contents with page numbers, page-numbered footers, and markdown rendered as Word formatting
 - **File Upload** — drag-and-drop PDF/DOCX extraction
 - **Provider Support** — Claude (default) or Azure OpenAI
 
@@ -135,9 +135,17 @@ curl -X POST http://localhost:8000/run-pipeline \
 ```bash
 curl -X POST http://localhost:8000/export \
   -H "Content-Type: application/json" \
-  -d '{"sections": [{"title": "Summary", "content": "Our team will..."}]}' \
+  -d '{"client_name": "Acme Water District", "sections": [{"title": "Summary", "content": "Our team will..."}]}' \
   --output proposal.docx
 ```
+
+`client_name` is optional. When given, the title page reads "Prepared for …" and
+the download is named after the client (`proposal-acme-water-district.docx`).
+
+The table of contents is a Word field. Word fills in its page numbers when the
+file is opened (it asks to update fields; choose **Yes**). In LibreOffice, use
+**Tools → Update → Update All**. Until it's updated, the contents list the section
+titles without page numbers. Footer page numbers work everywhere without updating.
 
 ## Running Tests
 

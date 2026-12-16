@@ -21,6 +21,7 @@ const rfpCharCount = document.getElementById('rfp-char-count');
 const btnGenerate = document.getElementById('btn-generate');
 const btnCancel = document.getElementById('btn-cancel');
 const btnExport = document.getElementById('btn-export');
+const clientNameInput = document.getElementById('client-name');
 const stepResults = document.getElementById('step-results');
 const progressBar = document.getElementById('progress-bar');
 const progressFill = document.getElementById('progress-fill');
@@ -715,6 +716,12 @@ function renderHistoryItem(entry) {
 }
 
 // --- Export ---
+// The server names the file after the client; use its name rather than repeating the rule here.
+function filenameFromDisposition(header) {
+    const match = /filename="?([^";]+)"?/.exec(header || '');
+    return match ? match[1] : null;
+}
+
 btnExport.addEventListener('click', async () => {
     if (generatedSections.length === 0) return;
 
@@ -725,7 +732,7 @@ btnExport.addEventListener('click', async () => {
         const res = await apiFetch('/export', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sections: generatedSections }),
+            body: JSON.stringify({ sections: generatedSections, client_name: clientNameInput.value.trim() || null }),
         });
         if (!res.ok) throw new Error(await readError(res, 'Export failed'));
 
@@ -733,7 +740,7 @@ btnExport.addEventListener('click', async () => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'proposal.docx';
+        a.download = filenameFromDisposition(res.headers.get('Content-Disposition')) || 'proposal.docx';
         a.click();
         URL.revokeObjectURL(url);
         showToast('Proposal exported!', 'success');

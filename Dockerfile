@@ -2,10 +2,12 @@
 FROM python:3.11-slim AS builder
 
 WORKDIR /app
-RUN apt-get update && apt-get install -y build-essential && rm -rf /var/lib/apt/lists/*
 
+# Every dependency ships prebuilt wheels for amd64 and arm64, so no compiler is
+# needed. --only-binary makes the build fail loudly instead of trying to compile
+# if a future version drops its wheel.
 COPY requirements.txt .
-RUN pip install --user --no-cache-dir -r requirements.txt
+RUN pip install --user --no-cache-dir --only-binary=:all: -r requirements.txt
 
 # --- Runtime ---
 FROM python:3.11-slim
