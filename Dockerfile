@@ -1,5 +1,5 @@
 # --- Builder ---
-FROM python:3.11-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN pip install --user --no-cache-dir --only-binary=:all: -r requirements.txt
 
 # --- Runtime ---
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 RUN useradd -m -r appuser
 WORKDIR /app
