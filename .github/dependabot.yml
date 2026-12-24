@@ -5,8 +5,10 @@ updates:
     schedule:
       interval: weekly
     groups:
-      python-dependencies:
-        patterns: ["*"]
+      # Minor and patch updates arrive together; each major version gets its own
+      # PR, because majors (for example the Anthropic SDK) need their own testing.
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
