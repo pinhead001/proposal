@@ -2,6 +2,8 @@ fastapi==0.168.3
 uvicorn==0.58.0
 anthropic==2.25.0
 openai==3.76.1
+# Not on PyPI yet: pinned to a commit. The zip installs without git in the image.
+catena-ai @ https://github.com/pinhead001/catena/archive/ad134045f22d15a3a0bae05ebd864927503568ae.zip
 python-docx==1.2.0
 pdfplumber==0.11.11
 python-multipart==0.0.37

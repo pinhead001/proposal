@@ -72,6 +72,9 @@ LLM_MAX_RETRIES: int = _safe_int("LLM_MAX_RETRIES", 3)
 # Azure OpenAI only: current Claude models reject sampling parameters.
 LLM_TEMPERATURE: float = _safe_float("LLM_TEMPERATURE", 0.3)
 
+# Spending cap for one generation or regeneration, checked before each model call; 0 disables it.
+MAX_COST_PER_RUN_USD: float = _safe_float("MAX_COST_PER_RUN_USD", 5.0)
+
 MAX_UPLOAD_SIZE_MB: int = _safe_int("MAX_UPLOAD_SIZE_MB", 10)
 MAX_RFP_LENGTH: int = _safe_int("MAX_RFP_LENGTH", 100000)
 # Generation and regenerate requests allowed per minute across the deployment; 0 disables the cap.

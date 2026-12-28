@@ -7,7 +7,7 @@ AI-powered proposal generation using Claude. Upload past proposals to learn your
 - **Style Analysis** — learns tone, structure, and language patterns from your past proposals
 - **5 Default Sections** — Executive Summary, Technical Approach, Staffing Plan, Past Performance, Cost Narrative
 - **Customizable Sections** — select which sections to generate via the UI or API
-- **Real-Time Streaming** — SSE progress updates as sections generate in parallel
+- **Real-Time Streaming** — SSE progress updates as each section is written, in order, so later sections build on earlier ones
 - **Section Refinement** — regenerate any section with custom instructions
 - **Inline Editing** — edit generated content directly in the browser
 - **Copy to Clipboard** — one-click copy for any section
@@ -15,6 +15,9 @@ AI-powered proposal generation using Claude. Upload past proposals to learn your
 - **Word Export** — .docx with a title page naming the client, a table of contents with page numbers, page-numbered footers, and markdown rendered as Word formatting
 - **File Upload** — drag-and-drop PDF/DOCX extraction
 - **Provider Support** — Claude (default) or Azure OpenAI
+- **Spending Cap** — each run stops before the next model call once it has cost `MAX_COST_PER_RUN_USD`
+- **Cost History** — what each proposal and section cost, in a local dashboard
+- **Prompt Caching** — the RFP is sent once at full price, then reread from Claude's cache for each section
 
 ## Prerequisites
 
@@ -86,6 +89,7 @@ Run one deployment per team or client whose documents must stay separate.
 | `LLM_TIMEOUT_SECONDS` | Per-request timeout | `300` |
 | `LLM_MAX_RETRIES` | SDK retries for connection errors, rate limits, 5xx | `3` |
 | `LLM_TEMPERATURE` | Sampling temperature (Azure only; Claude rejects it) | `0.3` |
+| `MAX_COST_PER_RUN_USD` | Spending cap for one generation or regeneration; `0` disables | `5.0` |
 | `PROPOSAL_API_KEY` | Optional API key to protect endpoints; blank means no auth | None (no auth) |
 | `CORS_ORIGINS` | Comma-separated allowed origins | `*` |
 | `MAX_UPLOAD_SIZE_MB` | Max upload file size in MB | `10` |
@@ -101,6 +105,25 @@ Run one deployment per team or client whose documents must stay separate.
 | `AZURE_OPENAI_ENDPOINT` | Azure endpoint URL |
 | `AZURE_OPENAI_DEPLOYMENT` | Deployment name (default: `gpt-4o`) |
 | `AZURE_OPENAI_API_VERSION` | API version (default: `2024-02-15-preview`) |
+
+## Costs
+
+Model calls go through [Catena](https://github.com/pinhead001/catena), which prices each one and records it in
+`runs.db` in the data directory: names (section titles included), timing, tokens, cost and error messages, but not
+prompts or replies.
+
+```bash
+catena dashboard --db data/runs.db            # a local web page
+catena runs --db data/runs.db                 # recent proposals
+docker exec <container> catena costs --db /app/data/runs.db --by chain
+```
+
+- The cap is checked before each call, so a run can pass it by the cost of one call. When streaming, sections
+  already finished are kept.
+- Costs are estimates from list prices. A request the SDK retries after a timeout counts once, and a reply from the
+  refusal-fallback model is priced as `LLM_MODEL`.
+- Azure calls are priced by deployment name. If the name doesn't contain a known model ID (such as `gpt-4o`), the
+  cost is recorded as $0 and the cap can't stop the run; the log warns when this happens.
 
 ## API Endpoints
 
@@ -174,14 +197,15 @@ proposal/
 │   ├── services/
 │   │   ├── llm/
 │   │   │   ├── client.py                    # Provider factory (Claude/Azure)
-│   │   │   ├── claude_client.py             # Claude: lazy client, response checks
-│   │   │   ├── azure_client.py              # Azure OpenAI: lazy client, response checks
+│   │   │   ├── claude_client.py             # Claude: Catena provider, response checks
+│   │   │   ├── azure_client.py              # Azure OpenAI: Catena provider, response checks
 │   │   │   ├── errors.py                    # User-safe LLM error types
 │   │   │   └── prompts/                     # Prompt templates
 │   │   ├── pipeline/
-│   │   │   └── proposal_pipeline.py         # Sync, streaming, regenerate modes
+│   │   │   └── proposal_pipeline.py         # Catena chains: full, streaming, regenerate
 │   │   ├── storage/
-│   │   │   └── proposal_store.py            # JSON file storage
+│   │   │   ├── proposal_store.py            # JSON file storage
+│   │   │   └── cost_history.py              # Records model costs in SQLite
 │   │   ├── extraction/
 │   │   │   └── text_extractor.py            # PDF + DOCX text extraction
 │   │   └── export/

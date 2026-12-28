@@ -6,23 +6,39 @@ def _format_sections(sections: list[dict]) -> str:
     return "".join(blocks)
 
 
+def _guidelines(section: str, style_source: str) -> str:
+    return f"""Write the "{section}" section following these guidelines:
+- Match the tone, voice, and style from the {style_source}
+- Address relevant RFP requirements for this section
+- Be specific and include concrete details where possible
+- Use professional language appropriate for a formal proposal
+- Ensure consistency with any previously written sections
+- Aim for comprehensive coverage while remaining concise
+
+Return only the section content, without the section title header."""
+
+
+def build_section_request(section: str) -> str:
+    """Ask for the next section in a conversation that already holds the RFP, style analysis and outline."""
+    return f"""You are now an expert proposal writer, writing the proposal outlined above one section at a time.
+
+{_guidelines(section, "style analysis")}"""
+
+
 def build_section_prompt(
     section: str,
     analysis: str,
     rfp_text: str,
-    outline: str = "",
     prior_sections: list[dict] | None = None,
 ) -> str:
-    parts: list[str] = []
-    if outline:
-        parts.append(f"\n<proposal_outline>\n{outline}\n</proposal_outline>\n")
+    """A stand-alone prompt for one section, used to regenerate it."""
+    context = ""
     if prior_sections:
-        parts.append(
+        context = (
             "\n<previously_written_sections>"
             + _format_sections(prior_sections)
             + "\n</previously_written_sections>\n"
         )
-    context = "".join(parts)
 
     return f"""You are an expert proposal writer. Write the "{section}" section of a government/business proposal.
 
@@ -35,15 +51,7 @@ def build_section_prompt(
 </style_guide>
 {context}
 
-Write the "{section}" section following these guidelines:
-- Match the tone, voice, and style from the style guide
-- Address relevant RFP requirements for this section
-- Be specific and include concrete details where possible
-- Use professional language appropriate for a formal proposal
-- Ensure consistency with any previously written sections
-- Aim for comprehensive coverage while remaining concise
-
-Return only the section content, without the section title header."""
+{_guidelines(section, "style guide")}"""
 
 
 def build_regenerate_prompt(

@@ -12,3 +12,7 @@ class LLMTruncatedError(LLMError):
 
 class LLMEmptyResponseError(LLMError):
     """The model returned no text."""
+
+
+class LLMBudgetError(LLMError):
+    """The run reached its spending cap."""
