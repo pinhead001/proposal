@@ -1,165 +1,153 @@
+import asyncio
 import importlib
 import json
-from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import httpx2
 import pytest
-from anthropic import Anthropic
-from openai import AzureOpenAI
+from anthropic import AsyncAnthropic
+from catena import Message, Response, providers
+from openai import AsyncAzureOpenAI
 
 from app.services.llm import azure_client, claude_client
 from app.services.llm.errors import LLMEmptyResponseError, LLMRefusalError, LLMTruncatedError
 
-
-def _block(block_type: str, text: str = "") -> SimpleNamespace:
-    if block_type == "text":
-        return SimpleNamespace(type="text", text=text)
-    return SimpleNamespace(type=block_type, thinking="")
+PROMPT = [Message.user("Write it")]
 
 
-def _claude_response(stop_reason: str = "end_turn", blocks: list | None = None) -> SimpleNamespace:
-    return SimpleNamespace(stop_reason=stop_reason, content=blocks or [], stop_details=None)
+def _claude_reply(text: str = "Generated section.", stop_reason: str = "end_turn") -> dict[str, Any]:
+    return {
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+        "content": [
+            {"type": "thinking", "thinking": "", "signature": "sig"},
+            *([{"type": "text", "text": text}] if text else []),
+        ],
+        "stop_reason": stop_reason, "stop_sequence": None,
+        "usage": {"input_tokens": 1000, "output_tokens": 500},
+    }
 
 
-# --- Claude response handling ---
-
-def test_claude_text_follows_thinking_block():
-    response = _claude_response(blocks=[_block("thinking"), _block("text", "Section body.")])
-    assert claude_client.extract_text(response) == "Section body."
-
-
-def test_claude_joins_multiple_text_blocks():
-    response = _claude_response(blocks=[_block("text", "Part one. "), _block("text", "Part two.")])
-    assert claude_client.extract_text(response) == "Part one. Part two."
-
-
-def test_claude_refusal_raises():
-    with pytest.raises(LLMRefusalError):
-        claude_client.extract_text(_claude_response("refusal"))
-
-
-def test_claude_truncation_raises():
-    response = _claude_response("max_tokens", [_block("text", "Cut off mid-sent")])
-    with pytest.raises(LLMTruncatedError):
-        claude_client.extract_text(response)
-
-
-def test_claude_thinking_only_raises_empty():
-    with pytest.raises(LLMEmptyResponseError):
-        claude_client.extract_text(_claude_response(blocks=[_block("thinking")]))
-
-
-def test_claude_request_omits_temperature():
-    options = claude_client._request_options()
-    assert "temperature" not in options
-    assert options["model"] == "claude-opus-5-5"
-    assert options["output_config"] == {"effort": "medium"}
-
-
-def test_claude_request_without_fallback():
-    with patch.object(claude_client, "LLM_REFUSAL_FALLBACK", False):
-        options = claude_client._request_options()
-    assert "betas" not in options
-    assert "fallbacks" not in options
-
-
-def test_claude_wire_request_and_response():
-    """Drive the real SDK client to check the request it sends and the parsing of a reply."""
-    captured: dict = {}
+def _call_claude(reply: dict[str, Any], **kwargs: Any) -> tuple[Response, dict[str, Any]]:
+    """Drive the real SDK client; return the response and the request it sent."""
+    sent: dict[str, Any] = {}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        captured["headers"] = request.headers
-        captured["body"] = json.loads(request.content)
-        return httpx2.Response(200, json={
-            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
-            "content": [
-                {"type": "thinking", "thinking": "", "signature": "sig"},
-                {"type": "text", "text": "Generated section."},
-            ],
-            "stop_reason": "end_turn", "stop_sequence": None,
-            "usage": {"input_tokens": 10, "output_tokens": 5},
-        })
+        sent["headers"] = request.headers
+        sent["body"] = json.loads(request.content)
+        return httpx2.Response(200, json=reply)
 
-    client = Anthropic(api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
-    with patch.object(claude_client, "_get_client", return_value=client):
-        assert claude_client.call_claude("Write it") == "Generated section."
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    provider = providers.anthropic(
+        client=AsyncAnthropic(api_key="test", http_client=http_client), model="claude-opus-5-5"
+    )
+    with patch.object(claude_client, "get_provider", return_value=provider):
+        return asyncio.run(claude_client.call_claude(PROMPT, **kwargs)), sent
 
-    body = captured["body"]
+
+# --- Claude ---
+
+def test_claude_request_and_response():
+    response, sent = _call_claude(_claude_reply())
+
+    assert response.content == "Generated section."
+    assert response.usage.cost_usd == pytest.approx(0.014)  # $4 / $20 per million tokens
+    body = sent["body"]
     assert body["model"] == "claude-opus-5-5"
     assert body["max_tokens"] == 16000
     assert body["output_config"] == {"effort": "medium"}
     assert body["fallbacks"] == "default"
     assert "temperature" not in body
     assert "thinking" not in body
-    assert claude_client.FALLBACK_BETA in captured["headers"]["anthropic-beta"]
-    # SDK 2.x: API version 2026-10-21, and the key goes in Authorization rather than X-Api-Key.
-    assert captured["headers"]["anthropic-version"] == "2026-10-21"
-    assert captured["headers"]["authorization"] == "Bearer test"
+    assert claude_client.FALLBACK_BETA in sent["headers"]["anthropic-beta"]
 
 
-# --- Azure response handling ---
-
-def _azure_response(content: str | None, finish_reason: str = "stop") -> SimpleNamespace:
-    message = SimpleNamespace(content=content)
-    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish_reason)])
-
-
-def test_azure_returns_text():
-    assert azure_client.extract_text(_azure_response("Body")) == "Body"
+def test_claude_request_without_fallback():
+    with patch.object(claude_client, "LLM_REFUSAL_FALLBACK", False):
+        _, sent = _call_claude(_claude_reply())
+    assert "fallbacks" not in sent["body"]
+    assert claude_client.FALLBACK_BETA not in sent["headers"].get("anthropic-beta", "")
 
 
-def test_azure_none_content_raises_empty():
-    with pytest.raises(LLMEmptyResponseError):
-        azure_client.extract_text(_azure_response(None))
+def test_claude_caches_the_prompt_only_when_asked():
+    _, plain = _call_claude(_claude_reply())
+    _, cached = _call_claude(_claude_reply(), cache_prompt=True)
+    assert "cache_control" not in json.dumps(plain["body"])
+    assert cached["body"]["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
 
 
-def test_azure_no_choices_raises_empty():
-    with pytest.raises(LLMEmptyResponseError):
-        azure_client.extract_text(SimpleNamespace(choices=[]))
+def test_claude_client_uses_the_configured_timeout_and_retries():
+    with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test"}), \
+            patch.object(claude_client.providers, "anthropic") as make:
+        claude_client.get_provider.cache_clear()
+        claude_client.get_provider()
+        claude_client.get_provider.cache_clear()
+    client = make.call_args.kwargs["client"]
+    assert (client.timeout, client.max_retries) == (300.0, 3)
 
 
-def test_azure_content_filter_raises_refusal():
-    with pytest.raises(LLMRefusalError):
-        azure_client.extract_text(_azure_response(None, "content_filter"))
+@pytest.mark.parametrize(("reply", "error"), [
+    (_claude_reply("Sorry", "refusal"), LLMRefusalError),
+    (_claude_reply("Cut off mid-sent", "max_tokens"), LLMTruncatedError),
+    (_claude_reply(""), LLMEmptyResponseError),
+])
+def test_claude_incomplete_answers_raise(reply, error):
+    with pytest.raises(error):
+        _call_claude(reply)
 
 
-def test_azure_length_raises_truncated():
-    with pytest.raises(LLMTruncatedError):
-        azure_client.extract_text(_azure_response("partial", "length"))
+# --- Azure ---
+
+def _azure_reply(content: str | None = "Azure section.", finish_reason: str = "stop") -> dict[str, Any]:
+    return {
+        "id": "c1", "object": "chat.completion", "created": 1, "model": "gpt-4o",
+        "choices": [{"index": 0, "finish_reason": finish_reason,
+                     "message": {"role": "assistant", "content": content}}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    }
 
 
-def test_azure_wire_request_and_response():
-    """Drive the real SDK client to check the request it sends and the parsing of a reply."""
-    captured: dict = {}
+def _call_azure(reply: dict[str, Any]) -> tuple[Response, dict[str, Any]]:
+    sent: dict[str, Any] = {}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        captured["url"] = str(request.url)
-        captured["headers"] = request.headers
-        captured["body"] = json.loads(request.content)
-        return httpx2.Response(200, json={
-            "id": "c1", "object": "chat.completion", "created": 1, "model": "gpt-4o",
-            "choices": [{"index": 0, "finish_reason": "stop",
-                         "message": {"role": "assistant", "content": "Azure section."}}],
-            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-        })
+        sent["url"] = str(request.url)
+        sent["headers"] = request.headers
+        sent["body"] = json.loads(request.content)
+        return httpx2.Response(200, json=reply)
 
-    client = AzureOpenAI(
+    client = AsyncAzureOpenAI(
         api_key="test", api_version="2024-02-15-preview", azure_endpoint="https://example.openai.azure.com",
-        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
     )
-    with patch.object(azure_client, "_get_client", return_value=client):
-        assert azure_client.call_azure("Write it") == "Azure section."
+    provider = providers.openai(client=client, model="gpt-4o")
+    with patch.object(azure_client, "get_provider", return_value=provider):
+        return asyncio.run(azure_client.call_azure(PROMPT)), sent
 
-    assert captured["url"] == (
+
+def test_azure_request_and_response():
+    response, sent = _call_azure(_azure_reply())
+
+    assert response.content == "Azure section."
+    assert sent["url"] == (
         "https://example.openai.azure.com/openai/deployments/gpt-4o/chat/completions"
         "?api-version=2024-02-15-preview"
     )
-    assert captured["headers"]["api-key"] == "test"
-    body = captured["body"]
-    assert body["messages"] == [{"role": "user", "content": "Write it"}]
-    assert body["max_tokens"] == 16000
-    assert body["temperature"] == 0.3
+    assert sent["headers"]["api-key"] == "test"
+    assert sent["body"]["messages"] == [{"role": "user", "content": "Write it"}]
+    assert sent["body"]["max_tokens"] == 16000
+    assert sent["body"]["temperature"] == 0.3
+
+
+@pytest.mark.parametrize(("reply", "error"), [
+    (_azure_reply(None), LLMEmptyResponseError),
+    ({**_azure_reply(), "choices": []}, LLMEmptyResponseError),
+    (_azure_reply(None, "content_filter"), LLMRefusalError),
+    (_azure_reply("partial", "length"), LLMTruncatedError),
+])
+def test_azure_incomplete_answers_raise(reply, error):
+    with pytest.raises(error):
+        _call_azure(reply)
 
 
 # --- Config parsing ---
@@ -205,3 +193,8 @@ def test_invalid_numbers_fall_back_to_defaults(reload_config):
 def test_fallback_flag_parsing(reload_config):
     assert reload_config(LLM_REFUSAL_FALLBACK="false").LLM_REFUSAL_FALLBACK is False
     assert reload_config(LLM_REFUSAL_FALLBACK="maybe").LLM_REFUSAL_FALLBACK is True
+
+
+def test_cost_cap_parsing(reload_config):
+    assert reload_config(MAX_COST_PER_RUN_USD="0.75").MAX_COST_PER_RUN_USD == 0.75
+    assert reload_config(MAX_COST_PER_RUN_USD="").MAX_COST_PER_RUN_USD == 5.0

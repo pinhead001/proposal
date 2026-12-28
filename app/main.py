@@ -11,12 +11,12 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes import export, generation
 from app.api.routes.upload import router as upload_router
 from app.core.auth import is_auth_required, verify_api_key
-from app.core.config import CORS_ORIGINS, LLM_PROVIDER, MAX_UPLOAD_SIZE_MB
+from app.core.config import CORS_ORIGINS, DATA_DIR, LLM_PROVIDER, MAX_UPLOAD_SIZE_MB
 from app.core.middleware import RequestIDMiddleware
 from app.core.models import HealthResponse
 from app.services.llm.errors import LLMError
-from app.services.pipeline import proposal_pipeline
 from app.services.pipeline.proposal_pipeline import NoProposalsError
+from app.services.storage.cost_history import record_costs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
@@ -29,8 +29,8 @@ auth_dep = [Depends(verify_api_key)]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    yield
-    proposal_pipeline.shutdown()
+    with record_costs(DATA_DIR):
+        yield
 
 
 app = FastAPI(title="Proposal AI", version="2.0.0", lifespan=lifespan)

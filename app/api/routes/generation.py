@@ -40,8 +40,8 @@ def _sse(event: dict[str, Any] | str) -> str:
 
 
 @router.post("/run-pipeline", response_model=PipelineResponse, dependencies=RATE_LIMITED)
-def run(payload: PipelineRequest) -> dict[str, Any]:
-    return run_pipeline(payload.rfp_text, payload.proposal_texts, payload.sections)
+async def run(payload: PipelineRequest) -> dict[str, Any]:
+    return await run_pipeline(payload.rfp_text, payload.proposal_texts, payload.sections)
 
 
 @router.get("/available-sections", response_model=AvailableSectionsResponse)
@@ -86,8 +86,8 @@ def save_proposal(payload: SaveProposalRequest) -> SaveProposalResponse:
 
 
 @router.post("/regenerate-section", response_model=SectionResponse, dependencies=RATE_LIMITED)
-def regenerate(payload: RegenerateRequest) -> dict[str, str]:
-    return regenerate_section(
+async def regenerate(payload: RegenerateRequest) -> dict[str, str]:
+    return await regenerate_section(
         section_title=payload.section_title,
         rfp_text=payload.rfp_text,
         instructions=payload.instructions,
