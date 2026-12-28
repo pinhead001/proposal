@@ -6,6 +6,7 @@ from unittest.mock import patch
 import httpx2
 import pytest
 from anthropic import Anthropic
+from openai import AzureOpenAI
 
 from app.services.llm import azure_client, claude_client
 from app.services.llm.errors import LLMEmptyResponseError, LLMRefusalError, LLMTruncatedError
@@ -126,6 +127,39 @@ def test_azure_content_filter_raises_refusal():
 def test_azure_length_raises_truncated():
     with pytest.raises(LLMTruncatedError):
         azure_client.extract_text(_azure_response("partial", "length"))
+
+
+def test_azure_wire_request_and_response():
+    """Drive the real SDK client to check the request it sends and the parsing of a reply."""
+    captured: dict = {}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        captured["url"] = str(request.url)
+        captured["headers"] = request.headers
+        captured["body"] = json.loads(request.content)
+        return httpx2.Response(200, json={
+            "id": "c1", "object": "chat.completion", "created": 1, "model": "gpt-4o",
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": "Azure section."}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        })
+
+    client = AzureOpenAI(
+        api_key="test", api_version="2024-02-15-preview", azure_endpoint="https://example.openai.azure.com",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    with patch.object(azure_client, "_get_client", return_value=client):
+        assert azure_client.call_azure("Write it") == "Azure section."
+
+    assert captured["url"] == (
+        "https://example.openai.azure.com/openai/deployments/gpt-4o/chat/completions"
+        "?api-version=2024-02-15-preview"
+    )
+    assert captured["headers"]["api-key"] == "test"
+    body = captured["body"]
+    assert body["messages"] == [{"role": "user", "content": "Write it"}]
+    assert body["max_tokens"] == 16000
+    assert body["temperature"] == 0.3
 
 
 # --- Config parsing ---
