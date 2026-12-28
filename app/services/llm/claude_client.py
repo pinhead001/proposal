@@ -46,9 +46,9 @@ def _request_options() -> dict[str, Any]:
         "output_config": {"effort": LLM_EFFORT},
     }
     if LLM_REFUSAL_FALLBACK:
-        # The installed SDK predates a typed `fallbacks` parameter, so it goes in the body.
+        # On a refusal, the API re-runs the request on the model it picks for the refusal category.
         options["betas"] = [FALLBACK_BETA]
-        options["extra_body"] = {"fallbacks": "default"}
+        options["fallbacks"] = "default"
     return options
 
 

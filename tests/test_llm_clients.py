@@ -3,7 +3,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 from anthropic import Anthropic
 
@@ -60,17 +60,17 @@ def test_claude_request_without_fallback():
     with patch.object(claude_client, "LLM_REFUSAL_FALLBACK", False):
         options = claude_client._request_options()
     assert "betas" not in options
-    assert "extra_body" not in options
+    assert "fallbacks" not in options
 
 
 def test_claude_wire_request_and_response():
     """Drive the real SDK client to check the request it sends and the parsing of a reply."""
     captured: dict = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["headers"] = request.headers
         captured["body"] = json.loads(request.content)
-        return httpx.Response(200, json={
+        return httpx2.Response(200, json={
             "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
             "content": [
                 {"type": "thinking", "thinking": "", "signature": "sig"},
@@ -80,7 +80,7 @@ def test_claude_wire_request_and_response():
             "usage": {"input_tokens": 10, "output_tokens": 5},
         })
 
-    client = Anthropic(api_key="test", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    client = Anthropic(api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
     with patch.object(claude_client, "_get_client", return_value=client):
         assert claude_client.call_claude("Write it") == "Generated section."
 
@@ -92,6 +92,9 @@ def test_claude_wire_request_and_response():
     assert "temperature" not in body
     assert "thinking" not in body
     assert claude_client.FALLBACK_BETA in captured["headers"]["anthropic-beta"]
+    # SDK 2.x: API version 2026-10-21, and the key goes in Authorization rather than X-Api-Key.
+    assert captured["headers"]["anthropic-version"] == "2026-10-21"
+    assert captured["headers"]["authorization"] == "Bearer test"
 
 
 # --- Azure response handling ---
