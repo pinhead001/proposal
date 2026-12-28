@@ -7,7 +7,7 @@ AI-powered proposal generation using Claude. Upload past proposals to learn your
 - **Style Analysis** — learns tone, structure, and language patterns from your past proposals
 - **5 Default Sections** — Executive Summary, Technical Approach, Staffing Plan, Past Performance, Cost Narrative
 - **Customizable Sections** — select which sections to generate via the UI or API
-- **Real-Time Streaming** — SSE progress updates as each section is written, in order, so later sections build on earlier ones
+- **Real-Time Streaming** — SSE progress updates as each section is written; sections are generated in order so each stays consistent with those before it
 - **Section Refinement** — regenerate any section with custom instructions
 - **Inline Editing** — edit generated content directly in the browser
 - **Copy to Clipboard** — one-click copy for any section
