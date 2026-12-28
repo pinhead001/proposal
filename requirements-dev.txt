@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest==9.2.0
-# FastAPI's TestClient uses httpx; the Anthropic SDK uses httpx2, which the SDK tests mock.
+# FastAPI's TestClient uses httpx; the Anthropic and OpenAI SDKs use httpx2, which the SDK tests mock.
 httpx==0.29.0
 httpx2==2.18.2
 ruff==0.17.8

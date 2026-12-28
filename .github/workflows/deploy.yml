@@ -40,6 +40,9 @@ jobs:
 
       - name: Smoke test
         run: |
+          # The Anthropic and OpenAI SDKs verify TLS against the OS trust store (httpx2), not certifi.
+          docker run --rm --entrypoint python "$IMAGE:${{ github.sha }}" -c \
+            "import httpcore2; n = httpcore2.default_ssl_context().cert_store_stats()['x509_ca']; assert n > 0, 'no CA certificates in image'; print(n, 'CA certificates')"
           docker run -d --name smoke -p 10000:10000 "$IMAGE:${{ github.sha }}"
           for _ in $(seq 1 30); do
             if curl -sf http://127.0.0.1:10000/api/health; then exit 0; fi
